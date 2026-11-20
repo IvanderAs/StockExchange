@@ -20,7 +20,6 @@ from matplotlib.figure import Figure
 DB_PATH = "../data/idx_trading.db"
 
 class NumericTableItem(QTableWidgetItem):
-    """Custom TableItem for accurate numeric sorting."""
     def __lt__(self, other):
         try:
             val_self = float(self.text().replace("Rp ", "").replace(",", "").replace("%", "").replace(" Lot", ""))
@@ -31,7 +30,6 @@ class NumericTableItem(QTableWidgetItem):
 
 
 class ScanWorker(QThread):
-    """Background worker thread executing scripts via sys.executable to prevent missing module errors."""
     progress_signal = pyqtSignal(str)
     finished_signal = pyqtSignal(bool, str)
 
@@ -49,7 +47,7 @@ class ScanWorker(QThread):
             self.progress_signal.emit(f"Status: {step_name}...")
             try:
                 subprocess.run(cmd, check=True)
-            except subprocess.CalledProcessError as e:
+            except subprocess.CalledProcessError:
                 self.finished_signal.emit(False, f"Failed at step: {step_name}")
                 return
             except Exception as e:
@@ -60,11 +58,10 @@ class ScanWorker(QThread):
 
 
 class StockDetailWindow(QDialog):
-    """Stock Intelligence Window featuring dynamic XAI contribution bars and direct browser links."""
     def __init__(self, ticker, price, signal, conf, category, explanations, parent=None):
         super().__init__(parent)
         self.setWindowTitle(f"Stock Intelligence & Dynamic XAI — {ticker}")
-        self.resize(1150, 900)
+        self.resize(1100, 820)
 
         self.ticker = ticker
         self.price = price
@@ -85,86 +82,78 @@ class StockDetailWindow(QDialog):
         self.init_ui()
 
     def init_ui(self):
-        layout = QVBoxLayout(self)
+        outer_layout = QVBoxLayout(self)
+        outer_layout.setContentsMargins(0, 0, 0, 0)
 
-        # 1. Header Quote
-        header = QLabel(f"<h1 style='color: #0d6efd; margin-bottom: 2px;'>{self.ticker} — Rp {self.price:,.2f}</h1>"
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        
+        container = QWidget()
+        container.setStyleSheet("background-color: #f8f9fa;")
+        layout = QVBoxLayout(container)
+        layout.setContentsMargins(20, 20, 20, 20)
+        layout.setSpacing(15)
+
+        header = QLabel(f"<h1 style='color: #0d6efd; margin-bottom: 4px;'>{self.ticker} — Rp {self.price:,.2f}</h1>"
                         f"<h3 style='color: #495057; margin-top: 0;'>Signal: <b>{self.signal}</b> (AI Confidence: {self.conf:.1f}%) | Risk Tier: {self.category}</h3>")
         header.setAlignment(Qt.AlignmentFlag.AlignCenter)
         layout.addWidget(header)
 
-        # 2. Interactive Historical Price Chart
         chart_widget = self.create_chart_widget()
-        layout.addWidget(chart_widget, 2)
-
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
-        detail_container = QWidget()
-        detail_container.setStyleSheet("background-color: #f8f9fa;")
-        detail_layout = QVBoxLayout(detail_container)
+        chart_widget.setMinimumHeight(300)
+        layout.addWidget(chart_widget)
 
         real_metrics = self.extract_real_technical_variables(self.ticker)
 
-        # 3. Dynamic XAI Contribution Chart
+        layout.addWidget(QLabel("<b>🧠 Dynamic XAI Feature Contributions to Confidence:</b>"))
         xai_chart_widget = self.create_xai_weight_chart(real_metrics)
-        detail_layout.addWidget(QLabel("<b>🧠 Dynamic XAI Feature Contributions to Confidence:</b>"))
-        detail_layout.addWidget(xai_chart_widget)
+        xai_chart_widget.setMinimumHeight(260)
+        layout.addWidget(xai_chart_widget)
 
-        # 4. Detailed Variable Inspection & Copy Utility
         xai_header_layout = QHBoxLayout()
         xai_header_layout.addWidget(QLabel("<b>🔍 Exact Variable Values & Feature Weights:</b>"))
+        xai_header_layout.addStretch()
         btn_copy_xai = QPushButton("📋 Copy XAI Breakdown")
         btn_copy_xai.clicked.connect(lambda: self.copy_xai_to_clipboard(real_metrics))
         xai_header_layout.addWidget(btn_copy_xai)
-        detail_layout.addLayout(xai_header_layout)
+        layout.addLayout(xai_header_layout)
 
         xai_box = QTextEdit()
         xai_box.setReadOnly(True)
         xai_box.setStyleSheet("background-color: #ffffff; color: #212529; font-family: Monospace; font-size: 13px; border: 1px solid #ced4da; padding: 10px;")
         
         xai_text = f"📊 DYNAMIC XAI VARIABLE VALUES & CONTRIBUTION WEIGHTS FOR {self.ticker}\n"
-        xai_text += "=" * 70 + "\n"
+        xai_text += "=" * 75 + "\n"
         xai_text += f"1. Momentum (RSI 14)       [Contribution: {real_metrics['rsi_contrib']:.1f}%] -> Value: {real_metrics['rsi']} | Status: {real_metrics['rsi_status']}\n"
         xai_text += f"2. Trend (SMA 20)          [Contribution: {real_metrics['sma_contrib']:.1f}%] -> Level: Rp {real_metrics['sma']} | Dist: {real_metrics['sma_dist']}\n"
         xai_text += f"3. Volatility (ATR)        [Contribution: {real_metrics['atr_contrib']:.1f}%] -> Value: Rp {real_metrics['atr']} ({real_metrics['atr_pct']}% of price)\n"
         xai_text += f"4. Liquidity & Volume      [Contribution: {real_metrics['vol_contrib']:.1f}%] -> Snapshot Vol: {real_metrics['volume']} shares\n"
         xai_text += f"5. NLP News Sentiment      [Contribution: {real_metrics['sent_contrib']:.1f}%] -> IndoBERT Score: {real_metrics['sentiment_score']}\n"
-        xai_text += "=" * 70 + "\n"
+        xai_text += "=" * 75 + "\n"
         xai_text += f"💡 Total Calculated AI Confidence Output: {self.conf:.1f}%\n"
 
         xai_box.setText(xai_text)
-        xai_box.setMaximumHeight(160)
-        detail_layout.addWidget(xai_box)
+        xai_box.setMinimumHeight(185)
+        layout.addWidget(xai_box)
 
-        # 5. Scraped News Links
+        layout.addWidget(QLabel("<b>📰 Media Sources:</b>"))
         news_browser = QTextBrowser()
         news_browser.setOpenExternalLinks(True)
         news_browser.setStyleSheet("background-color: #ffffff; color: #212529; border: 1px solid #ced4da; padding: 10px;")
         
         news_articles = self.get_news_feed(self.ticker)
-        
-        html_content = f"""
-        <div style="font-family: Arial, sans-serif; color: #212529;">
-            <h3 style="color: #0d6efd; border-bottom: 2px solid #0d6efd; padding-bottom: 5px; margin-top: 5px;">📰 Linked Financial News Outlets</h3>
-        """
-        
+        html_content = "<div style='font-family: Arial, sans-serif; color: #212529;'><h3 style='color: #0d6efd; border-bottom: 2px solid #0d6efd; padding-bottom: 5px; margin-top: 5px;'>📰 Linked Financial News Outlets</h3>"
         for art in news_articles:
-            html_content += f"""
-            <div style="background-color: #ffffff; border: 1px solid #dee2e6; border-left: 4px solid #198754; padding: 10px; border-radius: 4px; margin-bottom: 10px;">
-                <p style="margin: 0; font-size: 13px; font-weight: bold; color: #212529;">[{art['outlet']}] {art['title']}</p>
-                <p style="margin: 3px 0; font-size: 12px; color: #495057;">{art['summary']}</p>
-                <p style="margin: 0; font-size: 11px;"><b>Direct Search Link:</b> <a href="{art['url']}" style="color: #0d6efd; text-decoration: underline;">{art['url']}</a></p>
-            </div>
-            """
-            
+            html_content += f"<div style='background-color: #ffffff; border: 1px solid #dee2e6; border-left: 4px solid #198754; padding: 10px; border-radius: 4px; margin-bottom: 10px;'><p style='margin: 0; font-size: 13px; font-weight: bold; color: #212529;'>[{art['outlet']}] {art['title']}</p><p style='margin: 3px 0; font-size: 12px; color: #495057;'>{art['summary']}</p><p style='margin: 0; font-size: 11px;'><b>Direct Search Link:</b> <a href='{art['url']}' style='color: #0d6efd; text-decoration: underline;'>{art['url']}</a></p></div>"
         html_content += "</div>"
+        
         news_browser.setHtml(html_content)
-        news_browser.setMaximumHeight(200)
-        detail_layout.addWidget(QLabel("<b>📰 Media Sources:</b>"))
-        detail_layout.addWidget(news_browser)
+        news_browser.setMinimumHeight(200)
+        layout.addWidget(news_browser)
 
-        scroll.setWidget(detail_container)
-        layout.addWidget(scroll, 3)
+        layout.addStretch()
+        scroll.setWidget(container)
+        outer_layout.addWidget(scroll)
 
     def create_chart_widget(self):
         fig = Figure(figsize=(8, 3.5), dpi=100, facecolor="#f8f9fa")
@@ -201,13 +190,7 @@ class StockDetailWindow(QDialog):
         ax.set_facecolor("#ffffff")
 
         variables = ['RSI Momentum', 'SMA 20 Trend', 'ATR Volatility', 'Volume Liquidity', 'NLP Sentiment']
-        weights = [
-            metrics['rsi_contrib'],
-            metrics['sma_contrib'],
-            metrics['atr_contrib'],
-            metrics['vol_contrib'],
-            metrics['sent_contrib']
-        ]
+        weights = [metrics['rsi_contrib'], metrics['sma_contrib'], metrics['atr_contrib'], metrics['vol_contrib'], metrics['sent_contrib']]
         colors = ['#0d6efd', '#198754', '#ffc107', '#0dcaf0', '#6c757d']
 
         y_pos = range(len(variables))
@@ -216,7 +199,7 @@ class StockDetailWindow(QDialog):
         ax.set_yticklabels(variables, color="#212529", fontsize=10)
         ax.invert_yaxis()
         ax.set_xlabel('Dynamic Contribution to Confidence (%)', color="#212529")
-        ax.set_title('Dynamic XAI Feature Weight Breakdown', color="#212529")
+        ax.set_title('Dynamic XAI Feature Weight Breakdown', color="#212529", pad=10)
         ax.set_xlim(0, max(weights) + 10 if weights else 40)
 
         for i, v in enumerate(weights):
@@ -227,12 +210,9 @@ class StockDetailWindow(QDialog):
 
     def extract_real_technical_variables(self, ticker):
         metrics = {
-            "rsi": "N/A", "rsi_status": "Neutral",
-            "sma": "N/A", "sma_dist": "0.0%",
-            "atr": "N/A", "atr_pct": "0.0",
-            "volume": "N/A", "sentiment_score": "0.00 (Neutral)",
-            "rsi_contrib": 30.0, "sma_contrib": 25.0,
-            "atr_contrib": 20.0, "vol_contrib": 15.0, "sent_contrib": 10.0
+            "rsi": "N/A", "rsi_status": "Neutral", "sma": "N/A", "sma_dist": "0.0%",
+            "atr": "N/A", "atr_pct": "0.0", "volume": "N/A", "sentiment_score": "0.00 (Neutral)",
+            "rsi_contrib": 30.0, "sma_contrib": 25.0, "atr_contrib": 20.0, "vol_contrib": 15.0, "sent_contrib": 10.0
         }
 
         tech_files = glob.glob("../data/technical/technical_*.csv")
@@ -273,11 +253,7 @@ class StockDetailWindow(QDialog):
 
     def copy_xai_to_clipboard(self, metrics):
         clipboard = QApplication.clipboard()
-        copy_text = f"Stock: {self.ticker}\nSignal: {self.signal} (Conf: {self.conf:.1f}%)\n"
-        copy_text += f"RSI: {metrics['rsi']} ({metrics['rsi_status']})\n"
-        copy_text += f"SMA_20: Rp {metrics['sma']} ({metrics['sma_dist']})\n"
-        copy_text += f"ATR Volatility: Rp {metrics['atr']} ({metrics['atr_pct']}%)\n"
-        copy_text += f"Sentiment Score: {metrics['sentiment_score']}\n"
+        copy_text = f"Stock: {self.ticker}\nSignal: {self.signal} (Conf: {self.conf:.1f}%)\nRSI: {metrics['rsi']} ({metrics['rsi_status']})\nSMA_20: Rp {metrics['sma']} ({metrics['sma_dist']})\nATR Volatility: Rp {metrics['atr']} ({metrics['atr_pct']}%)\nSentiment Score: {metrics['sentiment_score']}\n"
         clipboard.setText(copy_text)
         QMessageBox.information(self, "Copied", "XAI breakdown copied to clipboard!")
 
@@ -291,26 +267,13 @@ class StockDetailWindow(QDialog):
                 cursor.execute("SELECT news_title, news_summary, news_url FROM stock_intel_feed WHERE ticker = ? OR ticker = ?", (ticker, base))
                 row = cursor.fetchone()
                 conn.close()
-
                 if row and row[0]:
-                    articles.append({
-                        "outlet": "Live Scraped Feed",
-                        "title": row[0],
-                        "summary": row[1] if row[1] else "No summary available.",
-                        "url": row[2] if row[2] else f"https://www.cnbcindonesia.com/search?query={base}"
-                    })
+                    articles.append({"outlet": "Live Scraped Feed", "title": row[0], "summary": row[1] or "No summary available.", "url": row[2] or f"https://www.cnbcindonesia.com/search?query={base}"})
             except Exception:
                 pass
 
         if not articles:
-            articles = [
-                {
-                    "outlet": "CNBC Indonesia",
-                    "title": f"Hasil Pencarian Berita Emiten: {base}",
-                    "summary": f"Publikasi berita terkini dan analisis pasar emiten {base}.",
-                    "url": f"https://www.cnbcindonesia.com/search?query={base}"
-                }
-            ]
+            articles = [{"outlet": "CNBC Indonesia", "title": f"Hasil Pencarian Berita Emiten: {base}", "summary": f"Publikasi berita terkini dan analisis pasar emiten {base}.", "url": f"https://www.cnbcindonesia.com/search?query={base}"}]
         return articles
 
 
@@ -338,14 +301,11 @@ class StockExchangeGUI(QMainWindow):
         self.setCentralWidget(main_widget)
         layout = QHBoxLayout(main_widget)
 
-        # Sidebar Controls
         sidebar = QVBoxLayout()
         self.btn_scan = QPushButton("⚡ Run Full Scan")
         self.btn_scan.clicked.connect(self.start_async_scan)
-        
         self.btn_refresh = QPushButton("🔄 Refresh Data")
         self.btn_refresh.clicked.connect(self.refresh_all_tabs)
-        
         self.status_label = QLabel("Status: Ready")
         
         sidebar.addWidget(QLabel("<h2 style='color: #0d6efd;'>🚀 IDX AI Engine</h2>"))
@@ -355,30 +315,30 @@ class StockExchangeGUI(QMainWindow):
         sidebar.addStretch()
         layout.addLayout(sidebar, 1)
 
-        # Tabs Layout
         self.tabs = QTabWidget()
         layout.addWidget(self.tabs, 5)
 
-        # Tab 1: Live Market Signals
         self.signals_table = QTableWidget()
         self.setup_table(self.signals_table)
         self.signals_table.itemDoubleClicked.connect(self.open_stock_detail)
         self.tabs.addTab(self.signals_table, "📊 Live Signals")
 
-        # Tab 2: Watchlist
         self.watchlist_table = QTableWidget()
         self.setup_table(self.watchlist_table)
         self.watchlist_table.itemDoubleClicked.connect(self.open_stock_detail)
         self.tabs.addTab(self.watchlist_table, "⭐ Watchlist")
 
-        # Tab 3: Portfolio
+        portfolio_scroll = QScrollArea()
+        portfolio_scroll.setWidgetResizable(True)
+        portfolio_scroll.setStyleSheet("border: none; background-color: #ffffff;")
+        
         self.portfolio_tab = QWidget()
         self.setup_portfolio_tab()
-        self.tabs.addTab(self.portfolio_tab, "💼 Portfolio & Asset Judgment")
+        portfolio_scroll.setWidget(self.portfolio_tab)
+        self.tabs.addTab(portfolio_scroll, "💼 Portfolio & Asset Judgment")
 
         self.refresh_all_tabs()
 
-        # Real-time 3-Second Auto-Tick Refresh Timer
         self.realtime_timer = QTimer(self)
         self.realtime_timer.timeout.connect(self.refresh_all_tabs)
         self.realtime_timer.start(3000)
@@ -400,16 +360,11 @@ class StockExchangeGUI(QMainWindow):
         return sqlite3.connect(DB_PATH)
 
     def load_live_signals(self):
-        if not os.path.exists(DB_PATH):
-            return
-
+        if not os.path.exists(DB_PATH): return
         conn = self.get_db_connection()
         cursor = conn.cursor()
-
         cursor.execute("SELECT ticker FROM watchlist")
         watchlist_tickers = set(r[0] for r in cursor.fetchall())
-
-        # Pull real-time quotes if available, otherwise latest XAI signal price
         cursor.execute("""
             SELECT s.ticker, COALESCE(rq.price, s.price) as price, s.signal, s.confidence, s.category, s.explanations 
             FROM xai_signals s
@@ -418,13 +373,10 @@ class StockExchangeGUI(QMainWindow):
         """)
         rows = cursor.fetchall()
         conn.close()
-
         self.populate_signal_rows(self.signals_table, rows, watchlist_tickers, is_watchlist=False)
 
     def load_watchlist(self):
-        if not os.path.exists(DB_PATH):
-            return
-
+        if not os.path.exists(DB_PATH): return
         conn = self.get_db_connection()
         cursor = conn.cursor()
         cursor.execute("""
@@ -436,7 +388,6 @@ class StockExchangeGUI(QMainWindow):
         """)
         rows = cursor.fetchall()
         conn.close()
-
         self.populate_signal_rows(self.watchlist_table, rows, set(r[0] for r in rows), is_watchlist=True)
 
     def populate_signal_rows(self, table, rows, watchlist_tickers, is_watchlist=False):
@@ -455,16 +406,7 @@ class StockExchangeGUI(QMainWindow):
             table.setItem(row_idx, 1, QTableWidgetItem(ticker))
             table.setItem(row_idx, 2, NumericTableItem(f"Rp {price:,.2f}"))
 
-            badge_text = signal
-            if "BUY" in signal:
-                badge_text = f"🟢 {signal}"
-            elif "SELL" in signal:
-                badge_text = f"🔴 {signal}"
-            elif "HOLD" in signal:
-                badge_text = f"🟡 {signal}"
-            elif "BLOCKED" in signal:
-                badge_text = f"⛔ {signal}"
-            
+            badge_text = f"🟢 {signal}" if "BUY" in signal else (f"🔴 {signal}" if "SELL" in signal else (f"🟡 {signal}" if "HOLD" in signal else (f"⛔ {signal}" if "BLOCKED" in signal else signal)))
             signal_item = QTableWidgetItem(badge_text)
             signal_item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
             table.setItem(row_idx, 3, signal_item)
@@ -481,53 +423,30 @@ class StockExchangeGUI(QMainWindow):
                 conf_item.setBackground(QColor("#f8d7da"))
                 conf_item.setForeground(QColor("#842029"))
             table.setItem(row_idx, 4, conf_item)
-
             table.setItem(row_idx, 5, QTableWidgetItem(category))
 
-            table.item(row_idx, 1).setData(Qt.ItemDataRole.UserRole, {
-                "price": price, "signal": signal, "conf": conf,
-                "category": category, "explanations": explanations
-            })
+            table.item(row_idx, 1).setData(Qt.ItemDataRole.UserRole, {"price": price, "signal": signal, "conf": conf, "category": category, "explanations": explanations})
 
         table.setSortingEnabled(True)
 
     def open_stock_detail(self, item):
         row_idx = item.row()
-        table = item.tableWidget()
-        ticker_item = table.item(row_idx, 1)
-
-        if not ticker_item:
-            return
-
-        ticker = ticker_item.text()
+        ticker_item = item.tableWidget().item(row_idx, 1)
+        if not ticker_item: return
         data = ticker_item.data(Qt.ItemDataRole.UserRole) or {}
-
-        detail_win = StockDetailWindow(
-            ticker=ticker,
-            price=data.get("price", 0.0),
-            signal=data.get("signal", "N/A"),
-            conf=data.get("conf", 0.0),
-            category=data.get("category", "Unclassified"),
-            explanations=data.get("explanations", "No explanation available."),
-            parent=self
-        )
-        detail_win.exec()
+        StockDetailWindow(ticker_item.text(), data.get("price", 0.0), data.get("signal", "N/A"), data.get("conf", 0.0), data.get("category", "Unclassified"), data.get("explanations", "No explanation available."), parent=self).exec()
 
     def toggle_watchlist(self, ticker, state):
         conn = self.get_db_connection()
         cursor = conn.cursor()
-        if state == 2:
-            cursor.execute("INSERT OR IGNORE INTO watchlist (ticker) VALUES (?)", (ticker,))
-        else:
-            cursor.execute("DELETE FROM watchlist WHERE ticker = ?", (ticker,))
+        if state == 2: cursor.execute("INSERT OR IGNORE INTO watchlist (ticker) VALUES (?)", (ticker,))
+        else: cursor.execute("DELETE FROM watchlist WHERE ticker = ?", (ticker,))
         conn.commit()
         conn.close()
         self.load_watchlist()
 
     def populate_ticker_dropdown(self):
-        if not os.path.exists(DB_PATH):
-            return
-
+        if not os.path.exists(DB_PATH): return
         conn = self.get_db_connection()
         cursor = conn.cursor()
         cursor.execute("SELECT DISTINCT ticker FROM xai_signals ORDER BY ticker ASC")
@@ -537,29 +456,24 @@ class StockExchangeGUI(QMainWindow):
         current_text = self.combo_ticker.currentText()
         self.combo_ticker.clear()
         self.combo_ticker.setEditable(True)
-        if tickers:
-            self.combo_ticker.addItems(tickers)
-        else:
-            self.combo_ticker.addItems(["BBCA.JK", "BBRI.JK", "BMRI.JK", "TLKM.JK", "GOTO.JK"])
-
+        self.combo_ticker.addItems(tickers if tickers else ["BBCA.JK", "BBRI.JK", "BMRI.JK", "TLKM.JK", "GOTO.JK"])
         self.combo_ticker.setEditText(current_text)
 
     def setup_portfolio_tab(self):
         tab_layout = QVBoxLayout(self.portfolio_tab)
-
         summary_card_layout = QHBoxLayout()
         
         self.card_invested = QLabel("<b>Total Invested:</b><br>Rp 0.00")
         self.card_invested.setFrameShape(QFrame.Shape.StyledPanel)
-        self.card_invested.setStyleSheet("background-color: #ffffff; padding: 10px; border-radius: 6px; font-size: 14px;")
+        self.card_invested.setStyleSheet("background-color: #f8f9fa; padding: 10px; border-radius: 6px; font-size: 14px;")
         
         self.card_value = QLabel("<b>Current Value:</b><br>Rp 0.00")
         self.card_value.setFrameShape(QFrame.Shape.StyledPanel)
-        self.card_value.setStyleSheet("background-color: #ffffff; padding: 10px; border-radius: 6px; font-size: 14px;")
+        self.card_value.setStyleSheet("background-color: #f8f9fa; padding: 10px; border-radius: 6px; font-size: 14px;")
 
         self.card_pnl = QLabel("<b>Overall P/L:</b><br>Rp 0.00 (0.00%)")
         self.card_pnl.setFrameShape(QFrame.Shape.StyledPanel)
-        self.card_pnl.setStyleSheet("background-color: #ffffff; padding: 10px; border-radius: 6px; font-size: 14px;")
+        self.card_pnl.setStyleSheet("background-color: #f8f9fa; padding: 10px; border-radius: 6px; font-size: 14px;")
 
         summary_card_layout.addWidget(self.card_invested)
         summary_card_layout.addWidget(self.card_value)
@@ -567,7 +481,6 @@ class StockExchangeGUI(QMainWindow):
         tab_layout.addLayout(summary_card_layout)
 
         body_layout = QHBoxLayout()
-
         form_layout = QFormLayout()
         
         self.combo_ticker = QComboBox()
@@ -576,11 +489,9 @@ class StockExchangeGUI(QMainWindow):
         
         self.btn_save_portfolio = QPushButton("💾 Save / Update Position")
         self.btn_save_portfolio.clicked.connect(self.save_portfolio_entry)
-        
         self.btn_reset_form = QPushButton("🧹 Clear Input Form")
         self.btn_reset_form.setStyleSheet("background-color: #6c757d;")
         self.btn_reset_form.clicked.connect(self.clear_portfolio_form)
-
         self.btn_delete_portfolio = QPushButton("🗑️ Remove Position")
         self.btn_delete_portfolio.setStyleSheet("background-color: #dc3545;")
         self.btn_delete_portfolio.clicked.connect(self.delete_portfolio_from_form)
@@ -597,10 +508,9 @@ class StockExchangeGUI(QMainWindow):
         body_layout.addWidget(form_container, 1)
 
         self.portfolio_table = QTableWidget()
+        self.portfolio_table.setMinimumHeight(350)
         self.portfolio_table.setColumnCount(8)
-        self.portfolio_table.setHorizontalHeaderLabels([
-            "Ticker Name", "Lot Owned", "Buy Price", "Live Price", "Total Invested", "Floating P/L", "P/L %", "AI Asset Judgement"
-        ])
+        self.portfolio_table.setHorizontalHeaderLabels(["Ticker Name", "Lot Owned", "Buy Price", "Live Price", "Total Invested", "Floating P/L", "P/L %", "AI Asset Judgement"])
         self.portfolio_table.setSortingEnabled(True)
         self.portfolio_table.horizontalHeader().setSectionResizeMode(7, QHeaderView.ResizeMode.Stretch)
         self.portfolio_table.itemClicked.connect(self.on_portfolio_row_selected)
@@ -615,41 +525,23 @@ class StockExchangeGUI(QMainWindow):
 
     def on_portfolio_row_selected(self, item):
         row_idx = item.row()
-        ticker = self.portfolio_table.item(row_idx, 0).text()
-        lots_str = self.portfolio_table.item(row_idx, 1).text().replace(" Lot", "").replace(",", "")
-        buy_price_str = self.portfolio_table.item(row_idx, 2).text().replace("Rp ", "").replace(",", "")
-
-        self.combo_ticker.setEditText(ticker)
-        self.input_lots.setText(lots_str)
-        self.input_buy_price.setText(buy_price_str)
+        self.combo_ticker.setEditText(self.portfolio_table.item(row_idx, 0).text())
+        self.input_lots.setText(self.portfolio_table.item(row_idx, 1).text().replace(" Lot", "").replace(",", ""))
+        self.input_buy_price.setText(self.portfolio_table.item(row_idx, 2).text().replace("Rp ", "").replace(",", ""))
 
     def save_portfolio_entry(self):
         ticker = self.combo_ticker.currentText().strip().upper()
         buy_price = self.input_buy_price.text().strip()
         lots = self.input_lots.text().strip()
-
         if not ticker or not buy_price or not lots:
             QMessageBox.warning(self, "Input Error", "Please specify Ticker Name, Buy Price, and Lot Amount!")
             return
-
         try:
-            shares_count = int(lots) * 100
-
             conn = self.get_db_connection()
             cursor = conn.cursor()
-            clean_ticker = ticker.replace(".JK", "")
-
-            cursor.execute("""
-                INSERT INTO portfolio (ticker, shares_owned, avg_buy_price)
-                VALUES (?, ?, ?)
-                ON CONFLICT(ticker) DO UPDATE SET
-                    shares_owned=excluded.shares_owned,
-                    avg_buy_price=excluded.avg_buy_price;
-            """, (clean_ticker, shares_count, float(buy_price)))
-
+            cursor.execute("INSERT INTO portfolio (ticker, shares_owned, avg_buy_price) VALUES (?, ?, ?) ON CONFLICT(ticker) DO UPDATE SET shares_owned=excluded.shares_owned, avg_buy_price=excluded.avg_buy_price;", (ticker.replace(".JK", ""), int(lots) * 100, float(buy_price)))
             conn.commit()
             conn.close()
-
             self.clear_portfolio_form()
             self.load_portfolio()
             QMessageBox.information(self, "Success", f"Position for {ticker} ({lots} Lots) saved!")
@@ -658,28 +550,20 @@ class StockExchangeGUI(QMainWindow):
 
     def delete_portfolio_from_form(self):
         ticker = self.combo_ticker.currentText().strip().upper()
-        if not ticker:
-            return
-
-        reply = QMessageBox.question(self, "Confirm Delete", f"Remove {ticker} from your portfolio?",
-                                     QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
-        if reply == QMessageBox.StandardButton.Yes:
+        if not ticker: return
+        if QMessageBox.question(self, "Confirm Delete", f"Remove {ticker} from your portfolio?", QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No) == QMessageBox.StandardButton.Yes:
             conn = self.get_db_connection()
             cursor = conn.cursor()
             cursor.execute("DELETE FROM portfolio WHERE ticker = ? OR ticker = ?", (ticker, ticker.replace(".JK", "")))
             conn.commit()
             conn.close()
-
             self.clear_portfolio_form()
             self.load_portfolio()
 
     def load_portfolio(self):
-        if not os.path.exists(DB_PATH):
-            return
-
+        if not os.path.exists(DB_PATH): return
         conn = self.get_db_connection()
         cursor = conn.cursor()
-        
         cursor.execute("""
             SELECT p.ticker, p.shares_owned, p.avg_buy_price, COALESCE(rq.price, s.price) as live_price, s.signal, s.confidence
             FROM portfolio p
@@ -693,15 +577,12 @@ class StockExchangeGUI(QMainWindow):
 
         self.portfolio_table.setSortingEnabled(False)
         self.portfolio_table.setRowCount(0)
-
         total_invested_sum = 0.0
         total_current_value_sum = 0.0
 
         for row_idx, r in enumerate(rows):
             ticker, shares, buy_price, live_price, signal, conf = r
-            
             current_price = live_price if live_price and live_price > 0 else buy_price
-            
             lots = shares // 100
             total_invested = shares * buy_price
             current_value = shares * current_price
@@ -712,16 +593,11 @@ class StockExchangeGUI(QMainWindow):
             total_current_value_sum += current_value
 
             judgment = "HOLD / Monitoring Position"
-            if signal and "SELL" in signal and pnl > 0:
-                judgment = f"Take Profit Recommended 🟢 (Gain: Rp {pnl:,.0f} | Conf: {conf:.1f}%)"
-            elif signal and "SELL" in signal and pnl < 0:
-                judgment = f"Cut Loss Warning 🔴 (AI Bearish Signal | Conf: {conf:.1f}%)"
-            elif signal and "BUY" in signal and pnl < 0:
-                judgment = f"Average Down Opportunity 🟢 (Bullish Signal | Discount: {abs(pnl_pct):.1f}%)"
-            elif signal and "BUY" in signal and pnl > 0:
-                judgment = f"Strong Bullish Trend 🟢 (Let Profits Run | Conf: {conf:.1f}%)"
-            elif "Gorengan" in str(signal) or "BLOCKED" in str(signal):
-                judgment = f"High Risk Asset Warning ⚠️ (Saham Gorengan / Illiquid)"
+            if signal and "SELL" in signal and pnl > 0: judgment = f"Take Profit Recommended 🟢 (Gain: Rp {pnl:,.0f} | Conf: {conf:.1f}%)"
+            elif signal and "SELL" in signal and pnl < 0: judgment = f"Cut Loss Warning 🔴 (AI Bearish Signal | Conf: {conf:.1f}%)"
+            elif signal and "BUY" in signal and pnl < 0: judgment = f"Average Down Opportunity 🟢 (Bullish Signal | Discount: {abs(pnl_pct):.1f}%)"
+            elif signal and "BUY" in signal and pnl > 0: judgment = f"Strong Bullish Trend 🟢 (Let Profits Run | Conf: {conf:.1f}%)"
+            elif "Gorengan" in str(signal) or "BLOCKED" in str(signal): judgment = "High Risk Asset Warning ⚠️ (Saham Gorengan / Illiquid)"
 
             self.portfolio_table.insertRow(row_idx)
             self.portfolio_table.setItem(row_idx, 0, QTableWidgetItem(ticker))
@@ -744,13 +620,11 @@ class StockExchangeGUI(QMainWindow):
             self.portfolio_table.setItem(row_idx, 7, QTableWidgetItem(judgment))
 
         self.portfolio_table.setSortingEnabled(True)
-
         total_pnl_sum = total_current_value_sum - total_invested_sum
         total_pnl_pct_sum = ((total_current_value_sum - total_invested_sum) / total_invested_sum) * 100 if total_invested_sum > 0 else 0.0
 
         self.card_invested.setText(f"<b>Total Invested:</b><br>Rp {total_invested_sum:,.2f}")
         self.card_value.setText(f"<b>Current Value:</b><br>Rp {total_current_value_sum:,.2f}")
-        
         pnl_color = "#198754" if total_pnl_sum >= 0 else "#dc3545"
         self.card_pnl.setText(f"<b>Overall P/L:</b><br><span style='color: {pnl_color}; font-weight: bold;'>Rp {total_pnl_sum:,.2f} ({total_pnl_pct_sum:+.2f}%)</span>")
 
@@ -758,7 +632,6 @@ class StockExchangeGUI(QMainWindow):
         self.btn_scan.setEnabled(False)
         self.btn_refresh.setEnabled(False)
         self.status_label.setText("Status: Starting Scan Thread...")
-
         self.worker = ScanWorker()
         self.worker.progress_signal.connect(self.update_scan_progress)
         self.worker.finished_signal.connect(self.scan_completed)
@@ -770,7 +643,6 @@ class StockExchangeGUI(QMainWindow):
     def scan_completed(self, success, message):
         self.btn_scan.setEnabled(True)
         self.btn_refresh.setEnabled(True)
-        
         if success:
             self.status_label.setText("Status: Scan Finished ✅")
             self.refresh_all_tabs()
