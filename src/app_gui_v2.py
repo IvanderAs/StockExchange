@@ -34,7 +34,7 @@ class ScanWorker(QThread):
     finished_signal = pyqtSignal(bool, str)
 
     def run(self):
-        py_bin = sys.executable
+        py_bin = os.path.expanduser("~/StockExchange/env/bin/python") if getattr(sys, "frozen", False) else sys.executable
         scripts = [
             ("Fetching Market Data", [py_bin, "fetch_all_idx.py"]),
             ("Classifying Market Risk", [py_bin, "dynamic_classifier.py"]),
